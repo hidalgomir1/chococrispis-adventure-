@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Choco-Physics: Senna & Nuclear Science</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Arial Rounded MT Bold', sans-serif; }
+        canvas { display: block; }
+        #hud {
+            position: absolute; top: 20px; left: 20px; color: white;
+            background: rgba(0,0,0,0.9); padding: 20px; border-radius: 15px;
+            border: 3px solid #ffcc00; width: 420px; pointer-events: none; z-index: 10;
+        }
+        #game-over-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(40, 0, 0, 0.95); color: white; display: none;
+            flex-direction: column; justify-content: center; align-items: center;
+            z-index: 100; text-align: center;
+        }
+        .desc-fisica { color: #00f2ff; font-size: 13px; margin-top: 10px; border-top: 1px solid #444; padding-top: 10px; line-height: 1.4; }
+        #vector-info { color: #ffcc00; font-family: monospace; font-size: 11px; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+<div id="hud">
+    <div style="color:#ffcc00; font-size:11px; font-weight: bold;">SISTEMA DE ANÁLISIS FÍSICO NUCLEAR</div>
+    <h2 id="txt-nivel" style="margin:5px 0;">Nivel 1</h2>
+    <div style="display:flex; justify-content: space-between;">
+        <div id="txt-vidas" style="font-size:24px;">❤️❤️❤️</div>
+        <div id="txt-puntos" style="font-size:20px; color:#ffcc00;">Pts: 0</div>
+    </div>
+    <div id="txt-explicacion" class="desc-fisica">Recolecta Monedas S para analizar la cinemática y energía nuclear.</div>
+    <div id="vector-info">Vx: 0.00 | Vy: 0.00 | Dinámica: Estable</div>
+</div>
+
+<div id="game-over-screen">
+    <h1 style="font-size: 90px; margin: 0; color: #ffcc00;">GAME OVER</h1>
+    <p style="font-size: 40px; margin: 10px 0;">HAHAHA!</p>
+    <button onclick="location.reload()" style="padding:15px 40px; font-size:20px; cursor:pointer; background:#ffcc00; border:none; border-radius:8px; font-weight:bold;">REINTENTAR</button>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let audioCtx, musicStarted = false;
+let nAct = 0, camX = 0, vidas = 3, puntos = 0;
+let choco = { x: 200, y: 400, vx: 0, vy: 0, ang: 0, r: 28, vivo: true };
+let nubes = [], decor = [], pinchos = [], corazones = [], estrellas = [], cascos = [], monedasS = [], confeti = [];
+let teclas = {};
+
+const infoFisica = [
+    "NUCLEAR: La fisión de U-235 libera 200 MeV por núcleo.",
+    "CINEMÁTICA: La velocidad es la derivada de la posición (v = dx/dt).",
+    "DINÁMICA: F = m*a. La fuerza resultante genera aceleración.",
+    "NUCLEAR: E=mc². La masa se transforma en energía pura.",
+    "CINEMÁTICA: Movimiento Parabólico al saltar bajo gravedad constante.",
+    "DINÁMICA: La fricción reduce la energía cinética de Choco."
+];
+
+const niveles = Array.from({length: 10}, (_, i) => ({
+    nom: i === 2 ? "Mónaco: Energía Nuclear" : `Nivel ${i + 1}`,
+    color: i % 2 === 0 ? ["#87CEEB", "#B2EBF2"] : ["#0f0c29", "#302b63"],
+    sColor: i % 2 === 0 ? "#2e7d32" : "#111",
+    decor: (i === 2 || i % 2 !== 0) ? "EDIFICIO" : "ARBOL",
+    noche: i % 2 !== 0 || i === 2,
+    dificultad: 1 + (i * 0.5) // Aumenta obstáculos por nivel
+}));
+
+function initAudio() { if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+function risaBurlona() { 
+    if(!audioCtx) return; let t = audioCtx.currentTime;
+    [400, 550, 400, 550].forEach((f, i) => {
+        let o = audioCtx.createOscillator(); let g = audioCtx.createGain();
+        o.type = 'sawtooth'; o.frequency.setValueAtTime(f, t + i*0.1);
+        o.connect(g); g.connect(audioCtx.destination);
+        g.gain.setValueAtTime(0.1, t + i*0.1); g.gain.exponentialRampToValueAtTime(0.001, t + i*0.1 + 0.2);
+        o.start(t + i*0.1); o.stop(t + i*0.1 + 0.2);
+    });
+}
+
+function initNivel() {
+    if (nAct >= 10) { alert("¡INGENIERO NUCLEAR SUPREMO! Has ganado."); location.reload(); return; }
+    let lvl = niveles[nAct];
+    choco.x = 200; choco.y = 400; choco.vx = 0; choco.vy = 0; choco.vivo = true;
+    camX = 0; nubes = []; decor = []; pinchos = []; corazones = []; estrellas = []; cascos = []; monedasS = []; confeti = [];
+    
+    if(lvl.noche) for(let i=0; i<60; i++) estrellas.push({x: Math.random()*6000, y: Math.random()*400, r: Math.random()*2});
+    
+    for(let i=0; i<15; i++) {
+        nubes.push({ x: i*800, y: 50+Math.random()*150, s: 3, t: Math.random() > 0.5 ? 'BLANCA' : 'CORAZON' });
+        decor.push({ x: i*800 + Math.random()*200, t: lvl.decor });
+    }
+
+    // DIFICULTAD: Más objetos según el nivel
+    let cantidad = 10 * lvl.dificultad;
+    for(let i=0; i<cantidad; i++) {
+        corazones.push({ x: 800+i*(500/lvl.dificultad), y: canvas.height-180, activa: true });
+        if(i%2===0) monedasS.push({ x: 1000+i*(600/lvl.dificultad), y: canvas.height-320, activa: true });
+        if(i%3===0) cascos.push({ x: 1200+i*(700/lvl.dificultad), y: canvas.height-240, activa: true });
+        pinchos.push({ x: 1400+i*(400/lvl.dificultad), y: canvas.height-100 });
+    }
+}
+
+function drawNube(n) {
+    ctx.globalAlpha = 0.6;
+    let s = n.s;
+    if(n.t === 'BLANCA') {
+        ctx.fillStyle = "white";
+        ctx.fillRect(n.x, n.y, 60*s, 20*s); ctx.fillRect(n.x+10*s, n.y-15*s, 40*s, 20*s);
+    } else { 
+        ctx.fillStyle = "#FF00FF";
+        ctx.fillRect(n.x+10*s, n.y, 10*s, 10*s); ctx.fillRect(n.x+30*s, n.y, 10*s, 10*s);
+        ctx.fillRect(n.x, n.y+10*s, 50*s, 20*s); ctx.fillRect(n.x+10*s, n.y+30*s, 30*s, 10*s);
+        ctx.fillRect(n.x+20*s, n.y+40*s, 10*s, 10*s);
+    }
+    ctx.globalAlpha = 1;
+}
+
+function drawSennaHelmet(x, y) {
+    ctx.fillStyle = "#FFD700"; ctx.beginPath(); ctx.ellipse(x, y, 26, 20, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle="black"; ctx.lineWidth=2; ctx.stroke();
+    ctx.fillStyle = "#008000"; ctx.fillRect(x-18, y-12, 36, 5);
+    ctx.fillStyle = "#0000FF"; ctx.fillRect(x-18, y-4, 40, 5);
+    ctx.fillStyle = "#111"; ctx.beginPath(); ctx.roundRect(x+3, y-8, 22, 12, 3); ctx.fill();
+}
+
+function drawMonacoTunnel(x, y) {
+    ctx.fillStyle = "#222"; ctx.beginPath(); ctx.roundRect(x, y, 260, 200, [50, 50, 0, 0]); ctx.fill();
+    ctx.strokeStyle = "#00f2ff"; ctx.lineWidth = 4;
+    for(let i=0; i<3; i++) { ctx.strokeRect(x+30 + i*80, y+10, 40, 10); }
+}
+
+function update() {
+    if(!choco.vivo) return;
+    if(teclas['ArrowRight']) { choco.vx += 0.6; choco.ang += 0.15; }
+    if(teclas['ArrowLeft']) { choco.vx -= 0.6; choco.ang -= 0.15; }
+    if(teclas['Space'] && choco.vy === 0) choco.vy = -17;
+    
+    choco.vx *= 0.96; choco.vy += 0.85; choco.x += choco.vx; choco.y += choco.vy;
+    if(choco.y > canvas.height-128) { choco.y = canvas.height-128; choco.vy = 0; }
+    camX += (choco.x - 400 - camX) * 0.05;
+
+    document.getElementById('vector-info').innerText = `Vx: ${choco.vx.toFixed(2)} | Vy: ${choco.vy.toFixed(2)} | Dinámica: ${Math.abs(choco.vx) > 0.1 ? 'Cinética' : 'Estática'}`;
+
+    // COLISIONES CORREGIDAS
+    corazones.forEach(h => { if(h.activa && Math.hypot(choco.x-h.x, choco.y-h.y) < 50) { h.activa=false; puntos+=100; } });
+    cascos.forEach(c => { if(c.activa && Math.hypot(choco.x-c.x, choco.y-c.y) < 50) { c.activa=false; if(vidas<3) vidas++; puntos+=500; } });
+    monedasS.forEach(m => { if(m.activa && Math.hypot(choco.x-m.x, choco.y-m.y) < 45) { 
+        m.activa=false; puntos+=1000; 
+        document.getElementById('txt-explicacion').innerText = infoFisica[Math.floor(Math.random()*infoFisica.length)];
+    } });
+
+    // PINCHOS Y GAME OVER
+    pinchos.forEach(p => { 
+        if(choco.x > p.x && choco.x < p.x+70 && choco.y > p.y-70) { 
+            choco.vivo = false; vidas--; 
+            risaBurlona();
+            if(vidas > 0) setTimeout(initNivel, 1500);
+            else document.getElementById('game-over-screen').style.display = 'flex';
+        } 
+    });
+
+    if(choco.x > 5700 && choco.x < 5900 && confeti.length < 50) {
+        for(let i=0; i<50; i++) confeti.push({x: 5800, y: canvas.height-200, vx: (Math.random()-0.5)*10, vy: -Math.random()*10, c: `hsl(${Math.random()*360},100%,50%)`, o: 1});
+    }
+    confeti.forEach((c, i) => { c.x += c.vx; c.y += c.vy; c.vy += 0.1; c.o -= 0.01; if(c.o <= 0) confeti.splice(i,1); });
+
+    if(choco.x > 6100) { nAct++; initNivel(); }
+}
+
+window.onkeydown = e => { teclas[e.code] = true; initAudio(); };
+window.onkeyup = e => teclas[e.code] = false;
+
+function draw() {
+    let lvl = niveles[nAct];
+    ctx.fillStyle = lvl.color[0]; ctx.fillRect(0,0,canvas.width, canvas.height);
+    ctx.save(); ctx.translate(-camX, 0);
+    if(lvl.noche) { ctx.fillStyle="white"; estrellas.forEach(s => ctx.fillRect(s.x, s.y, s.r, s.r)); }
+    nubes.forEach(drawNube);
+    ctx.fillStyle = lvl.sColor; ctx.fillRect(0, canvas.height-100, 7000, 100);
+    
+    decor.forEach(d => {
+        if(d.t === "EDIFICIO") { 
+            ctx.fillStyle="#2c3e50"; ctx.fillRect(d.x, canvas.height-320, 70, 220); 
+            ctx.fillStyle="yellow"; ctx.fillRect(d.x+15, canvas.height-300, 10, 10); ctx.fillRect(d.x+45, canvas.height-260, 10, 10);
+        } else {
+            ctx.fillStyle="#5d4037"; ctx.fillRect(d.x, canvas.height-140, 15, 40); ctx.fillStyle="#2e7d32"; ctx.beginPath(); ctx.arc(d.x+7, canvas.height-155, 30, 0, 7); ctx.fill();
+        }
+    });
+
+    drawMonacoTunnel(5700, canvas.height-300);
+    corazones.forEach(h => { if(h.activa) { ctx.font="35px Arial"; ctx.fillText("💗", h.x-20, h.y+15); }});
+    cascos.forEach(c => { if(c.activa) drawSennaHelmet(c.x, c.y); });
+    monedasS.forEach(m => { if(m.activa) { ctx.fillStyle="#ffcc00"; ctx.beginPath(); ctx.arc(m.x, m.y, 22, 0, 7); ctx.fill(); ctx.fillStyle="#000"; ctx.font="bold 20px Arial"; ctx.fillText("S", m.x-7, m.y+7); }});
+    pinchos.forEach(p => { ctx.fillStyle="#555"; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x+35, p.y-75); ctx.lineTo(p.x+70, p.y); ctx.fill(); });
+    confeti.forEach(c => { ctx.fillStyle = c.c; ctx.globalAlpha = c.o; ctx.fillRect(c.x, c.y, 4, 4); }); ctx.globalAlpha = 1;
+
+    ctx.save(); ctx.translate(choco.x, choco.y); ctx.rotate(choco.ang);
+    let cg = ctx.createRadialGradient(-5,-5,2,0,0,28); cg.addColorStop(0,"#8d6e63"); cg.addColorStop(0.7, "#5d4037"); cg.addColorStop(1,"#3e2723");
+    ctx.fillStyle=cg; ctx.beginPath(); ctx.arc(0,0,choco.r,0,7); ctx.fill();
+    ctx.fillStyle="white"; ctx.beginPath(); ctx.arc(-11,-7, 9, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(11,-7, 9, 0, 7); ctx.fill();
+    ctx.fillStyle="black"; ctx.beginPath(); ctx.arc(-11,-5, 3.5, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(11,-5, 3.5, 0, 7); ctx.fill();
+    ctx.strokeStyle="black"; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(0,8,12,0.2,2.9); ctx.stroke();
+    ctx.restore();
+    
+    ctx.strokeStyle="#00f2ff"; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(choco.x, choco.y); ctx.lineTo(choco.x + choco.vx*10, choco.y + choco.vy*10); ctx.stroke();
+    ctx.restore();
+
+    update();
+    document.getElementById('txt-nivel').innerText = lvl.nom;
+    document.getElementById('txt-vidas').innerText = "❤️".repeat(vidas);
+    document.getElementById('txt-puntos').innerText = "Pts: " + puntos;
+    requestAnimationFrame(draw);
+}
+initNivel(); draw();
+</script>
+</body>
+</html>
